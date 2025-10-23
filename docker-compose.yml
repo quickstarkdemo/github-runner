@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  runner:
+    # Use custom image with Node.js and Datadog CI pre-installed
+    image: quickstark/gh-runner:latest
+    container_name: gh-runner
+    hostname: gh-runner
+    restart: unless-stopped
+    privileged: true
+
+    # Load environment variables from .env file
+    env_file:
+      - .env
+
+    environment:
+      # Additional environment variables (RUNNER_SCOPE, RUNNER_WORKDIR, etc.)
+      # Most are loaded from .env, these are supplementary
+      RUNNER_SCOPE: ${RUNNER_SCOPE:-org}
+      RUNNER_WORKDIR: ${RUNNER_WORKDIR:-/tmp/runner/work}
+      RUNNER_GROUP: ${RUNNER_GROUP:-default}
+      LABELS: ${LABELS:-self-hosted,linux,x64,ubuntu,docker}
+      EPHEMERAL: ${EPHEMERAL:-false}
+      DISABLE_AUTO_UPDATE: ${DISABLE_AUTO_UPDATE:-false}
+
+      # Datadog environment variables
+      DATADOG_API_KEY: ${DD_API_KEY}
+      DATADOG_APP_KEY: ${DD_APP_KEY}
+      DATADOG_SITE: ${DD_SITE:-datadoghq.com}
+
+    volumes:
+      # Docker socket for container operations
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persistent storage for runner work directory
+      - /docker/appdata/github-runner/work:/tmp/runner/work
+      # Persistent storage for hosted tools
+      - /docker/appdata/github-runner/tools:/opt/hostedtoolcache
+      # Cache for npm packages
+      - /docker/appdata/github-runner/npm-cache:/root/.npm
+      # Cache for pip packages
+      - /docker/appdata/github-runner/pip-cache:/root/.cache/pip
+      # Config persistence to prevent re-registration
+      - /docker/appdata/github-runner/config:/runner
+
+    # Docker group for socket access
+    group_add:
+      - 988
+
+    networks:
+      - runner-network
+
+    # Optional: Add Datadog agent host if running separate agent
+    extra_hosts:
+      - "datadog-agent:${DATADOG_AGENT_HOST:-192.168.1.200}"
+
+    # Health check to ensure runner is operational
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'Runner.Listener' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+networks:
+  runner-network:
+    driver: bridge
